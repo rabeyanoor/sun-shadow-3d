@@ -38,3 +38,10 @@ paper_tits/
 notebooks/*.py
 scripts/kaggle_paper_tits.py
 scripts/make_tits_results.py
+
+# New manuscript (journal resubmission): kept on the author's laptop only
+paper_q1/
+scripts/make_q1_results.py
+outputs/lidar_maps/
+outputs/*_frame_scores.csv
+.DS_Store

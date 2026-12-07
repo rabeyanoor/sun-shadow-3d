@@ -1,8 +1,7 @@
-# SunCheck: Can Sunlight Audit Monocular Depth?
+# SunCheck: Label-Free Auditing of Monocular Depth with Sun Shadows
 
-Code and results for the paper **"Can Sunlight Audit Monocular Depth? Identifiability, Observability, and a
-Label-Free Shadow Test for Automated-Driving Perception"** (R. Noor; under review at IEEE Transactions on
-Intelligent Transportation Systems).
+Code and results for the paper **"Where Is the Depth Wrong? Explainable and Anytime-Valid Auditing of Monocular
+Depth with Sun Shadows"** (R. Noor; manuscript in preparation).
 
 ## What this research does
 
@@ -19,7 +18,7 @@ In the field there is usually no laser scanner to tell whether that depth is rig
   <img src="figures/teaser.png" width="520" alt="Sun direction from GPS and time, observed shadow, and shadows rendered from depth">
 </p>
 
-The work has two parts:
+The work has four parts:
 
 - **Theory: what shadows can and cannot see.** Shadows never reveal the overall scale of a depth map, a focal
   length error looks exactly like a sun direction error, and a driving camera's narrow view hides the objects
@@ -28,6 +27,13 @@ The work has two parts:
   (when the object casting the shadow is out of view), and agreement is scored only where the answer is known.
   On 600 KITTI and 664 PandaSet frames, SunCheck ranks four modern depth models in the same order as a laser
   scanner, using no ground truth at all.
+- **SunCheck-X: where is the depth wrong?** Every road pixel is traced to the surface that decides its shadow,
+  and the score is split *exactly* over the image (the pixel contributions add up to the score, from one
+  rendering). A per-caster score ranks the objects the sun contradicts, and a counterfactual says whether a
+  blamed object should move nearer or farther.
+- **An alarm you can trust.** A conformal test martingale turns the weak per-frame evidence into an alarm whose
+  false-alarm probability stays below a chosen level however long a camera is watched, provided the evidence is
+  pooled per drive.
 
 <p align="center">
   <img src="figures/qualitative.png" width="900" alt="KITTI frames where SunCheck agrees best and worst with the observed shadow">
@@ -47,6 +53,10 @@ The work has two parts:
 | Does a better shadow detector help? | It raises agreement (AUC 0.75 KITTI, 0.86 PandaSet day) but **not** the ranking; plain road darkness stays the best observation. |
 | Does it work at a low sun? | Only weakly: learned detectors degrade (0.51–0.60), road darkness gives 0.67, and the test is rarely defined. |
 | Can it calibrate the camera? | Coarsely: pooling 160 frames estimates the effective focal factor to about 21 %, with a bias that depends on the sun regime. |
+| Does SunCheck-X find an object whose depth is wrong? | **About half the time** on random streets (46 % top-1 among ~4 casters, chance 29 %), as often as a perturbation baseline that needs one rendering per object. |
+| Does it point at real depth errors on KITTI? | **Weakly.** Blamed pixels have a larger laser error than credited ones, but depth-edge and distance priors localise errors better and the sun adds nothing to them. |
+| Does the monitor's false-alarm bound hold on real data? | **Per drive, yes; per frame, no.** Frames of one drive are not exchangeable, and treating them as such multiplies false alarms several times. |
+| What does the monitor detect? | A silent depth-model swap and depth compression on PandaSet; a 30 % focal error hardly at all, as the theory predicts. |
 
 Every number in the paper is generated from the result files in `outputs/study/`.
 
@@ -74,6 +84,7 @@ shadow observation and every amount of road coverage.</sub></td>
 |---|---|
 | [`teaser.png`](figures/teaser.png) | The idea: observed shadow and shadows rendered from depth under the GPS sun |
 | [`qualitative.png`](figures/qualitative.png) | KITTI frames where SunCheck agrees best and worst |
+| [`explain.png`](figures/explain.png) | SunCheck-X on KITTI: rendering, pixel contributions and caster blame, with the laser error for reference |
 | [`synthetic.png`](figures/synthetic.png) | Synthetic street with exact depth and shadows; overlap scores peak at the wrong depth |
 | [`coverage.png`](figures/coverage.png) | Why overlap scores fail: compressed depth casts more shadow, and a depth error acts like a sun error |
 | [`bench.png`](figures/bench.png) | Random-street benchmark: how often each score finds the true geometry |
@@ -90,6 +101,8 @@ shadow observation and every amount of road coverage.</sub></td>
 sun-shadow-3d/
 ├── src/                     library code (importable after `sys.path.insert(0, "src")`)
 │   ├── suncheck.py          public API: check, compare, calibrate_focal, sun_in_camera_frame
+│   ├── explain.py           SunCheck-X: ray-to-caster tracing, exact AUC decomposition, blame, counterfactual
+│   ├── monitor.py           conformal p-values, mixture test martingale, Shiryaev-Roberts e-detector
 │   ├── observability.py     three-state amodal renderer, AUC score, coverage, observation fusion
 │   ├── shadows.py           screen-space shadow rendering from a depth map
 │   ├── sun.py               sun position (pvlib) and its direction in the camera frame
@@ -116,7 +129,7 @@ Python 3.12. Everything except the depth models and detector training runs on a 
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python --index-url https://download.pytorch.org/whl/cpu torch
 uv pip install --python .venv/bin/python -r requirements.txt
-.venv/bin/python -m pytest          # 48 tests
+.venv/bin/python -m pytest          # 53 tests
 .venv/bin/ruff check src scripts tests
 ```
 
@@ -186,7 +199,20 @@ python scripts/lidar_panda.py --cache outputs/cache_panda --out outputs/study/pa
 python scripts/verify_theory.py              # propositions on real depth maps
 ```
 
-**5. Tables and figures**
+**5. Explanations and monitoring** (CPU)
+
+```bash
+python scripts/explain_benchmark.py --scenes 240              # planted culprits on random streets
+python scripts/lidar_maps.py                                  # laser depth per cached KITTI frame
+python scripts/explain_kitti.py                               # SunCheck-X against the laser
+python scripts/monitor_study.py --data kitti --evals "outputs/kaggle_eval_s*/kitti_eval_shard.csv"
+python scripts/monitor_study.py --data panda --evals "outputs/kaggle_evalp_s*/kitti_eval_shard.csv"
+python scripts/make_explain_figure.py --out figures/explain.pdf
+```
+
+The monitor reads the per-frame evaluations of step 3 (the outputs of the `sun-shadow-eval-*` kernels).
+
+**6. Tables and figures**
 
 ```bash
 python scripts/make_paper_numbers.py         # pilot numbers
@@ -222,12 +248,10 @@ The code is released under the [MIT License](LICENSE). The datasets keep their o
 ## Citation
 
 ```bibtex
-@article{noor2026suncheck,
-  title   = {Can Sunlight Audit Monocular Depth? Identifiability, Observability, and a Label-Free
-             Shadow Test for Automated-Driving Perception},
+@misc{noor2026suncheck,
+  title   = {Where Is the Depth Wrong? Explainable and Anytime-Valid Auditing of Monocular Depth with Sun Shadows},
   author  = {Noor, Rabeya},
-  journal = {IEEE Transactions on Intelligent Transportation Systems},
-  note    = {under review},
+  note    = {manuscript in preparation},
   year    = {2026}
 }
 ```
